@@ -1,0 +1,13 @@
+# Testé sous Windows 11, Python 3.10.11, RTX 4060 8 Go.
+# torch / torchvision avec CUDA : à installer depuis l'index PyTorch, par exemple
+#   pip install torch==2.5.1 torchvision==0.20.1 --index-url https://download.pytorch.org/whl/cu121
+torch==2.5.1
+torchvision==0.20.1
+# diffusers 0.32 : dernière branche compatible torch 2.5 (les suivantes exigent torch.accelerator)
+diffusers==0.32.2
+huggingface_hub<1.0
+torchmetrics[image]==1.9.0
+torch-fidelity
+pillow
+matplotlib
+numpy

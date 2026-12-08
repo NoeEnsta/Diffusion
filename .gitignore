@@ -1,0 +1,21 @@
+# Environnement Python
+.venv/
+__pycache__/
+*.pyc
+
+# Données (téléchargées et mises en cache automatiquement par common.py)
+data/
+
+# Checkpoints et logs d'entraînement (lourds, régénérables)
+runs/
+*.pt
+*.pth
+
+# Jeux d'images générés pour les métriques (sample.py --mode dataset)
+samples/
+
+# Éditeurs / système
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
