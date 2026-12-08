@@ -107,4 +107,4 @@ Articles :
 
 Le code et ce README ont été écrits avec l'assistance de **Claude (Anthropic), via Claude Code**.
 Les choix de conception (protocole, architecture, hyperparamètres) ont été discutés pendant le travail,
-puis j'ai relu, exécuté et vérifié l'ensemble du code, que je suis en mesure d'expliquer.
+puis nous avons relu, exécuté et vérifié l'ensemble du code, que nous sommes en mesure d'expliquer.
