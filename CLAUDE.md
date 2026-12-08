@@ -110,9 +110,20 @@ sous charge prolongée. D'où `train_ddpm.py --pause_ms` et `sample.py --pause_s
 4080, ne les utiliser que si la carte dépasse ~85 °C de façon durable
 (`nvidia-smi --query-gpu=temperature.gpu --format=csv`).
 
-## Où on en est (2026-12-08) et suite du travail
+## Où on en est (2026-12-08, soir, machine RTX 4080) et suite du travail
 
-Fait et validé sur le portable :
+Fait sur la 4080 (venv sur WinPython 3.12.9, `WPy64-31290`) :
+- validations `sample.py --mode dataset` et `evaluate.py` complètes : OK ;
+- classifieur (95,85 %), VAE, DDPM v 64×64 de 150 epochs (50 550 steps, 104 ms/step, ~1 h 35) ;
+- toute l'étape de génération, `results/metrics.{md,csv}`, figures, section Résultats du README ;
+- lien Bouvier vérifié (GitHub et blog répondent).
+- Résultats : FID 51,3 à s = 2 (meilleur), précision CNN 99,4 % à s = 3, VAE FID 337 / CNN 18 %.
+- Piège : les overlays Steam, Epic et Overwolf partagent le GPU. Un jeu de samples a mis 10× plus de
+  temps (chrono faussé, images identiques) : les fermer avant de mesurer des temps.
+
+Reste : relire le README, préparer la soutenance (démo), commit.
+
+Historique, fait et validé sur le portable :
 - toute la chaîne d'entraînement : test de fumée, run long, reprise sur checkpoint (testée plusieurs fois) ;
 - classifieur évaluateur : 95,8 % sur le test réel ; CVAE : flou mais bien conditionné ;
 - `sample.py` modes `grid`, `gif`, `compare` (DDPM) et `grid`, `dataset` (VAE) ;
