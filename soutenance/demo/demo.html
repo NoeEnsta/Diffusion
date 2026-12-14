@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Démo — DDPM conditionnel sur EuroSAT</title>
+<style>
+  :root { --accent: #1f497d; --fg: #1e1e1e; --muted: #666; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #fff; color: var(--fg);
+               font-family: "Segoe UI", Arial, sans-serif; }
+  header { display: flex; align-items: center; gap: 8px; padding: 10px 24px;
+           border-bottom: 2px solid var(--accent); }
+  header h1 { font-size: 20px; margin: 0 24px 0 0; color: var(--accent); }
+  button { font: inherit; font-size: 15px; padding: 6px 14px; border: 1px solid #bbb;
+           background: #f4f4f4; border-radius: 4px; cursor: pointer; }
+  button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+  header .hint { margin-left: auto; color: var(--muted); font-size: 13px; }
+  section { display: none; height: calc(100% - 58px); padding: 14px 24px;
+            flex-direction: column; align-items: center; overflow: auto; }
+  section.on { display: flex; }
+  h2 { margin: 4px 0 10px; font-size: 24px; color: var(--accent); text-align: center; }
+  canvas { max-width: 100%; image-rendering: pixelated; }
+  .row { display: flex; gap: 40px; justify-content: center; align-items: flex-start; width: 100%; }
+  .col { display: flex; flex-direction: column; align-items: center; min-width: 0; }
+  .col h3 { margin: 0 0 6px; font-size: 20px; }
+  .controls { margin-top: 12px; display: flex; gap: 10px; align-items: center; }
+  .controls input[type=range] { width: 460px; }
+  .tlabel { font-size: 22px; font-weight: 600; color: var(--accent); min-width: 160px; text-align: center; }
+  .note { color: var(--muted); font-size: 15px; margin-top: 10px; text-align: center; max-width: 1100px; }
+  .media { flex: 1; min-height: 0; display: flex; gap: 32px; justify-content: center; align-items: flex-start; width: 100%; }
+  .media img { max-height: 100%; max-width: 100%; object-fit: contain; image-rendering: pixelated; }
+  figure { margin: 0; height: 100%; display: flex; flex-direction: column; align-items: center; min-width: 0; }
+  figure img { flex: 1; min-height: 0; }
+  figcaption { font-size: 18px; margin-top: 6px; text-align: center; }
+  .bar { width: 100%; height: 12px; border: 1px solid #aaa; margin: 6px 0 4px; }
+  .bar div { height: 100%; width: 0; background: var(--accent); }
+  .stat { font-size: 20px; font-variant-numeric: tabular-nums; }
+  .done { color: #2e7d32; font-weight: 700; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Démo</h1>
+  <button data-go="0" class="on">1. Débruitage</button>
+  <button data-go="1">2. Guidage s</button>
+  <button data-go="2">3. DDPM vs DDIM</button>
+  <button data-go="3">4. ε vs v</button>
+  <span class="hint">← → : scène · Espace : lecture / pause · R : rejouer</span>
+</header>
+
+<!-- ============================================================ 1. débruitage -->
+<section class="on">
+  <h2>Du bruit pur à l'image : DDPM 1000 pas, guidage s = 3, une image par classe</h2>
+  <canvas id="c-denoise"></canvas>
+  <div class="controls">
+    <button id="p1-play">Lecture</button>
+    <input type="range" id="p1-slider" min="0" value="0">
+    <span class="tlabel" id="p1-t"></span>
+  </div>
+  <p class="note" id="n-denoise">Le réseau prédit à chaque pas l'image finale x̂₀ ; on fait un petit pas vers elle,
+    puis on recommence. Les couleurs de chaque classe apparaissent d'abord, puis les grandes structures,
+    et les détails seulement à la fin.</p>
+</section>
+
+<!-- ============================================================ 2. guidage -->
+<section>
+  <h2>Effet du guidage : même bruit de départ, seul s change (DDIM 50 pas)</h2>
+  <div class="media"><img id="img-guid" src="guidage.gif" alt="Guidage"></div>
+  <div class="controls">
+    <button class="on" data-s="anim">Animation</button>
+    <button data-s="1">s = 1</button><button data-s="2">s = 2</button>
+    <button data-s="3">s = 3</button><button data-s="5">s = 5</button>
+  </div>
+  <p class="note">s = 1 : images variées mais parfois peu typiques (précision CNN 86,7 %) ·
+    s = 2 : meilleur FID (51,3) · s = 3 : précision 99,4 % · s = 5 : images uniformes, la diversité s'effondre.</p>
+</section>
+
+<!-- ============================================================ 3. DDPM contre DDIM -->
+<section>
+  <h2>Même réseau, même bruit de départ : DDPM 1000 pas contre DDIM 50 pas</h2>
+  <div id="race" class="row" hidden>
+    <div class="col">
+      <h3>DDPM, 1000 pas</h3>
+      <canvas id="c-race-ddpm"></canvas>
+      <div class="bar"><div id="bar-ddpm"></div></div>
+      <div class="stat" id="stat-ddpm"></div>
+    </div>
+    <div class="col">
+      <h3>DDIM, 50 pas</h3>
+      <canvas id="c-race-ddim"></canvas>
+      <div class="bar"><div id="bar-ddim"></div></div>
+      <div class="stat" id="stat-ddim"></div>
+    </div>
+  </div>
+  <div id="race-controls" class="controls" hidden><button id="race-go">Lancer la course</button></div>
+  <p class="note" id="race-note" hidden></p>
+  <div id="race-static" class="media">
+    <figure><img src="compare_ddpm1000_s3.png" alt="DDPM 1000 pas"><figcaption>DDPM, 1000 pas : <b>1 149 ms / image</b></figcaption></figure>
+    <figure><img src="compare_ddim50_s3.png" alt="DDIM 50 pas"><figcaption>DDIM, 50 pas : <b>57 ms / image</b></figcaption></figure>
+  </div>
+</section>
+
+<!-- ============================================================ 4. epsilon contre v -->
+<section>
+  <h2>Problème rencontré : même bruit de départ, seule la cible du réseau change</h2>
+  <div class="row">
+    <div class="col"><h3>Premier modèle : prédiction de ε</h3><canvas id="c-eps"></canvas></div>
+    <div class="col"><h3>Modèle final : v-prédiction</h3><canvas id="c-v"></canvas></div>
+  </div>
+  <div class="controls">
+    <button id="p4-play">Lecture</button>
+    <input type="range" id="p4-slider" min="0" value="0">
+    <span class="tlabel" id="p4-t"></span>
+  </div>
+  <p class="note">Avec ε, x̂₀ = (x_t − √(1−ᾱ)·ε̂) / √ᾱ : à t = 990, √ᾱ = 0,014, donc l'erreur sur ε̂ est multipliée
+    par ~70, au moment où se décident les couleurs. Avec v, x̂₀ = √ᾱ·x_t − √(1−ᾱ)·v̂ : aucune division.</p>
+</section>
+
+<!-- Données de trajectoire produites par demo_trajectoires.py (sur la machine du GPU) : facultatives -->
+<script src="trajectoires.js"></script>
+<script>
+"use strict";
+const CLASSES = ["AnnualCrop", "Forest", "HerbaceousVeg.", "Highway", "Industrial",
+                 "Pasture", "PermanentCrop", "Residential", "River", "SeaLake"];
+const RUNS = (window.TRAJ && window.TRAJ.runs) || {};
+// Repli sans trajectoires.js : les GIF de sample.py (x_t seulement, un pas sur 20, de t = 980 à t = 0)
+const GIF_T = Array.from({length: 50}, (_, k) => 980 - 20 * k);
+const GIF = { v: {t: GIF_T, size: 64, xt: "gif_v_xt.png"}, eps: {t: GIF_T, size: 64, xt: "gif_eps_xt.png"} };
+
+function loadImg(src) {
+  return new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = ko; i.src = src; });
+}
+const tText = t => (t < 0 ? "image finale" : "t = " + t);
+
+// ------------------------------------------------------------------ dessin d'une grille (classes en colonnes)
+// rows : [{label, sub, img}] ; chaque img est une planche : une ligne de 10 images par pas enregistré.
+class Panel {
+  constructor(canvas, rows, cols, size, tile, labelW) {
+    Object.assign(this, {canvas, rows, cols, size, tile, labelW, gap: 6, headH: 26});
+    canvas.width = labelW + cols.length * (tile + this.gap);
+    canvas.height = this.headH + rows.length * (tile + this.gap);
+    this.ctx = canvas.getContext("2d");
+  }
+  draw(frame) {
+    const {ctx, rows, cols, size, tile, labelW, gap, headH} = this;
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    ctx.imageSmoothingEnabled = false;
+    ctx.fillStyle = "#1e1e1e"; ctx.textAlign = "center"; ctx.font = "15px 'Segoe UI', Arial";
+    cols.forEach((c, j) => ctx.fillText(CLASSES[c], labelW + j * (tile + gap) + tile / 2, 17));
+    rows.forEach((r, i) => {
+      const y = headH + i * (tile + gap);
+      ctx.textAlign = "right"; ctx.fillStyle = "#1f497d"; ctx.font = "bold 22px 'Segoe UI', Arial";
+      ctx.fillText(r.label, labelW - 12, y + tile / 2 - 2);
+      ctx.fillStyle = "#666"; ctx.font = "14px 'Segoe UI', Arial";
+      ctx.fillText(r.sub, labelW - 12, y + tile / 2 + 18);
+      cols.forEach((c, j) =>
+        ctx.drawImage(r.img, c * size, frame * size, size, size, labelW + j * (tile + gap), y, tile, tile));
+    });
+  }
+}
+
+// ------------------------------------------------------------------ lecteur : curseur + lecture / pause
+class Player {
+  constructor(prefix, ts, draw, delay) {
+    Object.assign(this, {ts, draw, delay, frame: 0, timer: null});
+    this.btn = document.getElementById(prefix + "-play");
+    this.slider = document.getElementById(prefix + "-slider");
+    this.label = document.getElementById(prefix + "-t");
+    this.slider.max = ts.length - 1;
+    this.slider.addEventListener("input", () => { this.pause(); this.show(+this.slider.value); });
+    this.btn.addEventListener("click", () => (this.timer ? this.pause() : this.play()));
+    this.show(0);
+  }
+  show(f) { this.frame = f; this.slider.value = f; this.label.textContent = tText(this.ts[f]); this.draw(f); }
+  play() {
+    if (this.frame >= this.ts.length - 1) this.show(0);
+    this.btn.textContent = "Pause";
+    const step = () => {
+      if (this.frame >= this.ts.length - 1) return this.pause();
+      this.show(this.frame + 1);
+      this.timer = setTimeout(step, this.delay(this.ts[this.frame]));
+    };
+    this.timer = setTimeout(step, 400);
+  }
+  pause() { clearTimeout(this.timer); this.timer = null; this.btn.textContent = "Lecture"; }
+  restart() { this.pause(); this.show(0); this.play(); }
+}
+
+const players = [];  // un lecteur (ou null) par scène
+const ALL = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+
+// ------------------------------------------------------------------ 1. débruitage : x_t et x̂0
+async function setupDenoise() {
+  const run = RUNS.ddpm || GIF.v;
+  const rows = [{label: "x_t", sub: "image en cours", img: await loadImg(run.xt)}];
+  if (run.x0) rows.push({label: "x̂₀", sub: "prédiction du réseau", img: await loadImg(run.x0)});
+  else document.getElementById("n-denoise").textContent +=
+    " (Lancer demo_trajectoires.py pour afficher aussi x̂₀.)";
+  const panel = new Panel(document.getElementById("c-denoise"), rows, ALL, run.size, 128, 190);
+  // plus lent à la fin, quand les structures apparaissent
+  const every = run.t.length > 60 ? 1 : 2;  // 101 pas enregistrés (script) ou 50 (GIF)
+  return new Player("p1", run.t, f => panel.draw(f), t => (t > 300 ? 70 : 150) * every);
+}
+
+// ------------------------------------------------------------------ 3. course DDPM / DDIM au temps réel mesuré
+async function setupRace() {
+  if (!RUNS.ddpm || !RUNS.ddim) return null;  // sans trajectoires.js : images fixes
+  for (const id of ["race", "race-controls", "race-note"]) document.getElementById(id).hidden = false;
+  document.getElementById("race-static").hidden = true;
+  const cols = [0, 3, 4, 7, 8];  // AnnualCrop, Highway, Industrial, Residential, River
+  const mk = async (id, run) => new Panel(document.getElementById(id),
+      [{label: "", sub: "", img: await loadImg(run.xt)}], cols, run.size, 120, 0);
+  const pd = await mk("c-race-ddpm", RUNS.ddpm), pi = await mk("c-race-ddim", RUNS.ddim);
+  const D = RUNS.ddpm.ms_total, I = RUNS.ddim.ms_total;
+  const speed = Math.max(1, D / 15000);  // la course dure au plus 15 s à l'écran
+  const n = TRAJ.classes.length;
+  document.getElementById("race-note").textContent =
+    `Temps de calcul réels mesurés sur ${TRAJ.device} pour ${n} images` +
+    (speed > 1 ? `, affichés ${speed.toFixed(1).replace(".", ",")} fois plus lentement.` : ", affichés en temps réel.") +
+    ` DDPM : ${(D / n).toFixed(0)} ms par image ; DDIM : ${(I / n).toFixed(0)} ms par image.`;
+  const fmt = ms => (ms / 1000).toFixed(2).replace(".", ",") + " s";
+  function frameAt(run, ms, total) {  // pas enregistré correspondant au temps écoulé
+    return Math.min(run.t.length - 1, Math.floor(ms / total * (run.t.length - 1)));
+  }
+  function render(ms) {
+    for (const [run, total, panel, bar, stat] of [[RUNS.ddpm, D, pd, "bar-ddpm", "stat-ddpm"],
+                                                  [RUNS.ddim, I, pi, "bar-ddim", "stat-ddim"]]) {
+      const f = frameAt(run, ms, total), done = ms >= total;
+      panel.draw(f);
+      document.getElementById(bar).style.width = Math.min(100, ms / total * 100) + "%";
+      const pas = Math.min(run.steps, Math.round(ms / total * run.steps));
+      document.getElementById(stat).innerHTML = done
+        ? `<span class="done">Terminé : ${run.steps} pas en ${fmt(total)}</span>`
+        : `pas ${pas} / ${run.steps} · ${fmt(ms)}`;
+    }
+  }
+  let timer = null;
+  const stop = () => { clearInterval(timer); timer = null; };
+  const go = () => {  // ~30 images par seconde ; le temps affiché suit l'horloge réelle
+    stop();
+    const start = performance.now();
+    timer = setInterval(() => {
+      const ms = (performance.now() - start) / speed;
+      render(Math.min(ms, D));
+      if (ms >= D) stop();
+    }, 33);
+  };
+  document.getElementById("race-go").addEventListener("click", go);
+  render(0);
+  return {restart: go, pause: stop, play: go};
+}
+
+// ------------------------------------------------------------------ 4. epsilon contre v, synchronisés
+async function setupEps() {
+  const full = RUNS.eps_ddpm && RUNS.ddpm;  // avec le script : x_t et x̂0 ; sinon les GIF (x_t)
+  const runE = full ? RUNS.eps_ddpm : GIF.eps, runV = full ? RUNS.ddpm : GIF.v;
+  const cols = [0, 1, 4, 8, 9];  // AnnualCrop, Forest, Industrial, River, SeaLake
+  const rowsOf = async run => {
+    const r = [{label: "x_t", sub: "image en cours", img: await loadImg(run.xt)}];
+    if (full) r.push({label: "x̂₀", sub: "prédiction", img: await loadImg(run.x0)});
+    return r;
+  };
+  const pe = new Panel(document.getElementById("c-eps"), await rowsOf(runE), cols, runE.size, 110, 140);
+  const pv = new Panel(document.getElementById("c-v"), await rowsOf(runV), cols, runV.size, 110, 140);
+  const every = runV.t.length > 60 ? 1 : 2;
+  return new Player("p4", runV.t, f => { pe.draw(f); pv.draw(f); }, t => (t > 300 ? 70 : 150) * every);
+}
+
+// ------------------------------------------------------------------ navigation
+const sections = [...document.querySelectorAll("section")];
+const tabs = [...document.querySelectorAll("header button")];
+let cur = 0;
+function show(i) {
+  players.forEach(p => p && p.pause());
+  cur = (i + sections.length) % sections.length;
+  sections.forEach((s, k) => s.classList.toggle("on", k === cur));
+  tabs.forEach((b, k) => b.classList.toggle("on", k === cur));
+  if (cur === 0 && players[0]) players[0].restart();
+  history.replaceState(null, "", "#" + (cur + 1));
+}
+tabs.forEach(b => b.addEventListener("click", () => show(+b.dataset.go)));
+document.querySelectorAll("[data-s]").forEach(b => b.addEventListener("click", () => {
+  document.querySelectorAll("[data-s]").forEach(x => x.classList.toggle("on", x === b));
+  const s = b.dataset.s;
+  document.getElementById("img-guid").src = s === "anim" ? "guidage.gif?" + Date.now() : "guidage_s" + s + ".png";
+}));
+document.addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT" && e.key !== " ") return;  // laisser le curseur gérer ses flèches
+  if (e.key === "ArrowRight") show(cur + 1);
+  else if (e.key === "ArrowLeft") show(cur - 1);
+  else if (e.key === "r" || e.key === "R") { const p = players[cur]; if (p) p.restart(); }
+  else if (e.key === " ") {
+    e.preventDefault();
+    const p = players[cur];
+    if (p) (p.timer ? p.pause() : p.play());
+  }
+});
+
+(async () => {
+  players[0] = await setupDenoise();
+  players[1] = null;
+  players[2] = await setupRace();
+  players[3] = await setupEps();
+  // démo.html#3 ouvre directement la scène 3 (pratique pour reprendre après une question)
+  const h = parseInt(location.hash.slice(1), 10);
+  show(h >= 1 && h <= sections.length ? h - 1 : 0);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,606 @@
+% Soutenance — DDPM conditionnel (classifier-free guidance) sur EuroSAT
+% Compilation : pdflatex slides.tex (deux fois, pour la numérotation « n / N »)
+\documentclass[aspectratio=169,10pt]{beamer}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[french]{babel}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,babel}
+\usepackage{listings}
+
+% ------------------------------------------------------------------ style : simple, une seule couleur d'accent
+\definecolor{accent}{RGB}{31,73,125}
+\definecolor{gris}{RGB}{110,110,110}
+\definecolor{fondcode}{RGB}{246,246,246}
+\usefonttheme{professionalfonts}
+\setbeamercolor{structure}{fg=accent}
+\setbeamercolor{frametitle}{fg=accent}
+\setbeamercolor{title}{fg=accent}
+\setbeamercolor{alerted text}{fg=accent}
+\setbeamerfont{frametitle}{series=\bfseries,size=\Large}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{itemize items}{\small\raise0.15ex\hbox{\textbullet}}
+\setbeamertemplate{frametitle}{%
+  \vspace*{0.25cm}\insertframetitle\par\vspace{-0.2cm}%
+  {\color{accent}\rule{\textwidth}{0.6pt}}}
+\setbeamertemplate{footline}{%
+  \leavevmode\hbox to \paperwidth{\hspace{0.45cm}%
+    {\color{gris}\tiny T.~Ferrer, N.~Plichon \;|\; DDPM conditionnel sur EuroSAT\hfill
+     \insertsection\hfill \insertframenumber{} / \inserttotalframenumber}\hspace{0.45cm}}%
+  \vspace{0.2cm}}
+\setlength{\leftmargini}{1.1em}
+
+% code : extraits de diffusion.py (accents des commentaires gérés par « literate »)
+\lstset{language=Python, basicstyle=\ttfamily\footnotesize, backgroundcolor=\color{fondcode},
+  keywordstyle=\color{accent}\bfseries, commentstyle=\color{gris}\itshape, stringstyle=\color{gris},
+  frame=none, xleftmargin=4pt, columns=fullflexible, keepspaces=true, showstringspaces=false,
+  literate={é}{{\'e}}1 {è}{{\`e}}1 {à}{{\`a}}1 {ê}{{\^e}}1 {ç}{{\c{c}}}1}
+
+\newcommand{\eps}{\varepsilon}
+\newcommand{\arxiv}[1]{{\NoAutoSpacing arXiv:#1}}  % sans l'espace que babel ajoute avant « : »
+\newcommand{\ab}{\bar\alpha_t}
+\newcommand{\petit}[1]{{\color{gris}\footnotesize #1}}
+% une ligne de la bande de débruitage (slide de démo) : nom de la classe puis 7 instants t
+\newcommand{\rvimg}[2]{\includegraphics[height=1.07cm]{img/rev_#1_#2.png}}
+\newcommand{\rvrow}[1]{\raisebox{0.4cm}{\small #1} & \rvimg{#1}{980} & \rvimg{#1}{680} & \rvimg{#1}{480} &
+  \rvimg{#1}{380} & \rvimg{#1}{280} & \rvimg{#1}{180} & \rvimg{#1}{0}}
+
+\title{Générer des images satellite par diffusion}
+\subtitle{DDPM conditionnel avec \emph{classifier-free guidance}, entraîné sur EuroSAT}
+\author{Thomas Ferrer \and Noé Plichon}
+\date{Décembre 2026}
+
+\begin{document}
+
+% ==================================================================== titre
+{\setbeamertemplate{footline}{}
+\begin{frame}
+  \vfill
+  {\usebeamercolor[fg]{title}\huge\bfseries\inserttitle\par}
+  \vspace{0.25cm}
+  {\large\insertsubtitle\par}
+  \vspace{0.2cm}{\color{accent}\rule{\textwidth}{0.6pt}}\vspace{0.5cm}
+
+  \begin{columns}[T]
+    \begin{column}{0.45\textwidth}
+      \Large Thomas Ferrer, Noé Plichon\par\vspace{0.25cm}
+      \normalsize\color{gris} ENSTA Bretagne\\ UE 5.1 IA et ses applications\\ Décembre 2026
+    \end{column}
+    \begin{column}{0.53\textwidth}\raggedleft
+      \includegraphics[height=1.4cm]{img/forward_t999.png}\hspace{3pt}%
+      \raisebox{0.6cm}{\color{accent}$\boldsymbol\rightarrow$}\hspace{3pt}%
+      \includegraphics[height=1.4cm]{img/gen_Highway.png}\hspace{1pt}%
+      \includegraphics[height=1.4cm]{img/gen_Industrial.png}\hspace{1pt}%
+      \includegraphics[height=1.4cm]{img/gen_River.png}
+    \end{column}
+  \end{columns}
+  \vfill
+\end{frame}}
+
+% ==================================================================== plan
+\begin{frame}{Plan}
+  \vfill
+  \begin{enumerate}\setlength{\itemsep}{0.35cm}\large
+    \item Contexte et données
+    \item Principe du modèle de diffusion
+    \item Mise en œuvre : réseau, entraînement, code
+    \item Résultats et analyse
+    \item Démonstration
+    \item Conclusion, améliorations et retour d'expérience
+  \end{enumerate}
+  \vfill
+\end{frame}
+
+% ==================================================================== 1. contexte et données
+\section{Contexte et données}
+
+\begin{frame}{Contexte et objectif}
+  \begin{columns}[T]
+    \begin{column}{0.54\textwidth}
+      \textbf{Modèles génératifs} : produire de \emph{nouvelles} images plausibles.
+      La diffusion est l'état de l'art (Stable Diffusion, DALL·E~2).
+
+      \vspace{0.35cm}
+      \textbf{Application envisagée : la télédétection}
+      \begin{itemize}
+        \item générer une image satellite d'un \alert{type de sol demandé} ;
+        \item pour enrichir un jeu d'entraînement (classes rares) ou tester un classifieur.
+      \end{itemize}
+
+      \vspace{0.35cm}
+      \textbf{Objectif du projet}
+      \begin{itemize}
+        \item un DDPM \alert{conditionné par la classe}, entraîné depuis zéro ;
+        \item petit modèle, GPU de portable ; comparé à un VAE conditionnel, avec des métriques chiffrées.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.44\textwidth}
+      \centering\vspace{0.6cm}
+      \begin{tikzpicture}[every node/.style={font=\footnotesize}]
+        \node (bruit) {\includegraphics[width=1.55cm]{img/forward_t999.png}};
+        \node[below=0cm of bruit] {bruit};
+        \node[draw=accent, thick, rounded corners, align=center, minimum width=1.7cm, minimum height=0.9cm,
+              right=0.3cm of bruit] (modele) {DDPM\\[-2pt]conditionnel};
+        \node[above=0.5cm of modele, text=accent] (classe) {classe $y$ = « River »};
+        \node[right=0.3cm of modele] (img) {\includegraphics[width=1.55cm]{img/gen_River.png}};
+        \node[below=0cm of img] {image générée};
+        \draw[-{Stealth}, thick] (bruit) -- (modele);
+        \draw[-{Stealth}, thick] (modele) -- (img);
+        \draw[-{Stealth}, thick, accent] (classe) -- (modele);
+      \end{tikzpicture}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Données : EuroSAT}
+  \begin{columns}[T]
+    \begin{column}{0.37\textwidth}
+      \begin{itemize}\setlength{\itemsep}{0.2cm}
+        \item \textbf{27\,000 images} Sentinel-2 (Copernicus), bandes RGB
+        \item $64\times64$ pixels, 10~m par pixel
+        \item \textbf{10 classes}, de 2\,000 à 3\,000 images chacune
+        \item Découpage fixe 80/20 : \textbf{21\,600} images d'entraînement, \textbf{5\,400} de test
+        \item Retournements H et V : une vue du dessus n'a ni haut ni bas
+        \item Pixels ramenés dans $[-1,1]$
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.61\textwidth}
+      \centering\scriptsize
+      \setlength{\tabcolsep}{1.5pt}
+      \begin{tabular}{ccccc}
+        \includegraphics[width=1.55cm]{img/real_AnnualCrop.png} &
+        \includegraphics[width=1.55cm]{img/real_Forest.png} &
+        \includegraphics[width=1.55cm]{img/real_HerbaceousVegetation.png} &
+        \includegraphics[width=1.55cm]{img/real_Highway.png} &
+        \includegraphics[width=1.55cm]{img/real_Industrial.png} \\
+        AnnualCrop & Forest & HerbaceousVeg. & Highway & Industrial \\[3pt]
+        \includegraphics[width=1.55cm]{img/real_Pasture.png} &
+        \includegraphics[width=1.55cm]{img/real_PermanentCrop.png} &
+        \includegraphics[width=1.55cm]{img/real_Residential.png} &
+        \includegraphics[width=1.55cm]{img/real_River.png} &
+        \includegraphics[width=1.55cm]{img/real_SeaLake.png} \\
+        Pasture & PermanentCrop & Residential & River & SeaLake
+      \end{tabular}
+
+      \vspace{0.1cm}
+      \petit{Images réelles, une par classe.}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ==================================================================== 2. principe
+\section{Principe du modèle}
+
+\begin{frame}{Principe : bruiter une image, puis apprendre à la débruiter}
+  \centering
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabular}{cccccc}
+    \includegraphics[width=1.75cm]{img/forward_t000.png} &
+    \includegraphics[width=1.75cm]{img/forward_t100.png} &
+    \includegraphics[width=1.75cm]{img/forward_t250.png} &
+    \includegraphics[width=1.75cm]{img/forward_t500.png} &
+    \includegraphics[width=1.75cm]{img/forward_t750.png} &
+    \includegraphics[width=1.75cm]{img/forward_t999.png} \\
+    \footnotesize $t=0$ & \footnotesize $t=100$ & \footnotesize $t=250$ & \footnotesize $t=500$ &
+    \footnotesize $t=750$ & \footnotesize $t=999$ \\[-2pt]
+    \petit{$\bar\alpha_t=1$} & \petit{$0{,}97$} & \petit{$0{,}85$} & \petit{$0{,}49$} & \petit{$0{,}14$} & \petit{$0{,}00$}
+  \end{tabular}
+
+  \begin{tikzpicture}
+    \draw[-{Stealth}, thick, gris] (0,0.22) -- node[above, font=\footnotesize] {aller : on ajoute du bruit (fixe, rien à apprendre)} (11.2,0.22);
+    \draw[{Stealth}-, thick, accent] (0,-0.08) -- node[below, font=\footnotesize] {retour : un réseau apprend à enlever le bruit, pas à pas} (11.2,-0.08);
+  \end{tikzpicture}
+
+  \raggedright
+  \begin{itemize}\setlength{\itemsep}{0.1cm}
+    \item Forme fermée, pour tout instant $t$ (sur $T=1000$) :\quad
+      $x_t = \sqrt{\ab}\,x_0 + \sqrt{1-\ab}\,\eps, \quad \eps\sim\mathcal N(0,I)$
+    \item \textbf{Générer} = partir d'un bruit pur $x_T$, puis débruiter pas à pas jusqu'à $x_0$.
+    \item Schedule \emph{cosinus} : l'image est détruite progressivement ($\bar\alpha = 0{,}49$ à mi-parcours).
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Entraînement : un seul réseau pour deux modèles}
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+      \textbf{Une itération d'entraînement}
+      \begin{enumerate}\setlength{\itemsep}{0.1cm}
+        \item tirer une image réelle $x_0$ et sa classe $y$ ;
+        \item tirer un instant $t \sim \mathcal U\{0,\dots,999\}$ et un bruit $\eps$ ;
+        \item calculer $x_t$ (forme fermée) ;
+        \item \alert{dans 10\,\% des cas}, remplacer $y$ par un label nul $\varnothing$ ;
+        \item le UNet prédit $\hat v = v_\theta(x_t, t, y)$ ;
+        \item loss : $\lVert v - \hat v \rVert^2$ (MSE).
+      \end{enumerate}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \textbf{Cible : la v-prédiction} \petit{(Salimans \& Ho, 2022)}
+      \[ v = \sqrt{\ab}\,\eps - \sqrt{1-\ab}\,x_0 \]
+      d'où l'image estimée, \alert{sans aucune division} :
+      \[ \hat x_0 = \sqrt{\ab}\,x_t - \sqrt{1-\ab}\,\hat v \]
+      \petit{L'article d'origine prédit $\eps$ (voir le problème rencontré).}
+
+      \vspace{0.3cm}
+      \textbf{Pourquoi un label nul ?} Le même réseau apprend $p(x\mid y)$ \emph{et} $p(x)$ :
+      c'est ce qui permet le guidage.
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Génération : deux échantillonneurs et le guidage}
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+      \textbf{DDPM} \petit{(Ho et al., 2020)} : 1000 pas
+      \begin{itemize}
+        \item à chaque pas : prédire $\hat x_0$, puis tirer $x_{t-1}\sim q(x_{t-1}\mid x_t,\hat x_0)$,
+          une gaussienne connue
+      \end{itemize}
+
+      \vspace{0.3cm}
+      \textbf{DDIM} \petit{(Song et al., 2021)} : 50 pas
+      \begin{itemize}
+        \item saut direct de $t$ à $t'$, déterministe :
+          \[ x_{t'} = \sqrt{\bar\alpha_{t'}}\,\hat x_0 + \sqrt{1-\bar\alpha_{t'}}\,\hat\eps \]
+        \item \alert{même réseau}, aucun réentraînement : 20 fois plus rapide
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \textbf{Classifier-free guidance} \petit{(Ho \& Salimans, 2022)}\\[0.1cm]
+      Deux prédictions à chaque pas, avec et sans la classe :
+      \[ \hat\eps = \hat\eps_{\varnothing} + s\,\big(\hat\eps_{y} - \hat\eps_{\varnothing}\big) \]
+      \begin{itemize}\setlength{\itemsep}{0.1cm}
+        \item $s=1$ : modèle conditionnel pur
+        \item $s>1$ : on pousse vers la classe : images plus typiques, mais moins variées
+        \item les deux passes sont regroupées dans un seul batch
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ==================================================================== 3. mise en œuvre
+\section{Mise en œuvre}
+
+\begin{frame}{Réseau et entraînement}
+  \begin{columns}[T]
+    \begin{column}{0.47\textwidth}
+      \textbf{UNet} \petit{(\texttt{UNet2DModel} de diffusers)}
+      \begin{itemize}
+        \item 4 niveaux, de $64\times64$ à $8\times8$ pixels
+        \item self-attention seulement en $16\times16$
+        \item $t$ et $y$ : embeddings ajoutés dans chaque bloc
+        \item \textbf{14,5~M paramètres}
+      \end{itemize}
+      \vspace{0.2cm}
+      \textbf{Entraînement}
+      \begin{itemize}
+        \item AdamW, lr $2\cdot10^{-4}$, batch 64, calcul en bf16
+        \item EMA des poids (0,999) : c'est elle qui génère
+        \item 150 epochs = 50\,550 pas
+        \item \textbf{1~h~35} sur une RTX 4080 Laptop
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.51\textwidth}
+      \centering
+      \includegraphics[width=0.95\textwidth]{img/loss_ddpm.png}
+
+      \small\raggedright La loss plafonne dès $\sim$5\,000 pas, mais les images continuent de s'améliorer :
+      couleurs, puis textures, puis structures.
+      \alert{La loss seule ne suffit pas à juger le modèle.}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Organisation du code}
+  \begin{columns}[T]
+    \begin{column}{0.6\textwidth}
+      \footnotesize
+      \begin{tabular}{@{}ll@{}}
+        \toprule
+        \textbf{Fichier} & \textbf{Rôle} \\
+        \midrule
+        \texttt{common.py} & données en cache, split, batchs sur GPU \\
+        \texttt{diffusion.py} & \alert{schedule, loss, DDPM, DDIM, guidage} \\
+        \texttt{train\_ddpm.py} & entraînement, EMA, checkpoints \\
+        \texttt{baselines.py} & CNN évaluateur et VAE conditionnel \\
+        \texttt{train\_classifier.py} & entraîne le CNN \\
+        \texttt{train\_vae.py} & entraîne le VAE \\
+        \texttt{sample.py} & grilles, jeux d'images, GIF \\
+        \texttt{evaluate.py} & FID, KID, précision du CNN \\
+        \texttt{ablation\_couleurs.py} & ablation $\eps$ / $v$ \\
+        \bottomrule
+      \end{tabular}
+    \end{column}
+    \begin{column}{0.38\textwidth}
+      \begin{itemize}\setlength{\itemsep}{0.25cm}
+        \item Diffusion \textbf{écrite à la main} : diffusers ne fournit que le UNet
+        \item Scripts Python simples, commentés en français
+        \item Checkpoint à chaque epoch, \textbf{reprise automatique} après une coupure
+        \item Données entièrement en mémoire GPU
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Le cœur du code : \texttt{diffusion.py} \petit{(extraits simplifiés)}}
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+      \textbf{Loss d'entraînement}
+\begin{lstlisting}
+def loss(self, model, x0, y, p_uncond=0.1):
+    B = x0.shape[0]
+    t = torch.randint(0, self.T, (B,))
+    noise = torch.randn_like(x0)
+    xt = self.q_sample(x0, t, noise)
+    # 10 % des cas : label nul
+    drop = torch.rand(B) < p_uncond
+    y = torch.where(drop, NULL_LABEL, y)
+    out = model(xt, t, class_labels=y).sample
+    ab = self.alpha_bar[t]
+    v = ab.sqrt()*noise - (1-ab).sqrt()*x0
+    return F.mse_loss(out, v)
+\end{lstlisting}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \textbf{Guidage : deux passes, un seul batch}
+\begin{lstlisting}
+x2 = torch.cat([x, x])
+t2 = torch.cat([t, t])
+y2 = torch.cat([y, null_labels])
+out_c, out_u = model(x2, t2, y2).chunk(2)
+out = out_u + s * (out_c - out_u)
+\end{lstlisting}
+      \vspace{0.15cm}
+      \textbf{Un pas de DDIM}
+\begin{lstlisting}
+x0 = self.predict_x0(x, t, out)
+eps = (x - ab.sqrt()*x0) / (1-ab).sqrt()
+# abp : alpha_bar de l'instant suivant t'
+x = abp.sqrt()*x0 + (1-abp).sqrt()*eps
+\end{lstlisting}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ==================================================================== 4. résultats
+\section{Résultats et analyse}
+
+\begin{frame}{Protocole d'évaluation}
+  \begin{itemize}\setlength{\itemsep}{0.3cm}
+    \item Pour chaque modèle : \textbf{3\,000 images générées} (300 par classe), DDIM 50 pas, comparées aux
+      \textbf{5\,400 images de test réelles}.
+    \item \textbf{FID} : on ajuste une gaussienne sur les features Inception-v3 des images réelles, une sur
+      celles des images générées, et on mesure leur distance. Plus bas = mieux.
+      \[ \mathrm{FID} = \lVert\mu_r-\mu_g\rVert^2 + \mathrm{Tr}\big(\Sigma_r+\Sigma_g-2(\Sigma_r\Sigma_g)^{1/2}\big) \]
+    \item \textbf{KID} : même idée avec un noyau, sans biais sur de petits échantillons.
+    \item \textbf{Précision d'un CNN} entraîné sur les vraies images (95,85\,\% sur le test réel) : part des
+      images générées reconnues dans la \alert{classe demandée}.
+    \item \textbf{Référence} : réel (train) contre réel (test), à taille égale : le meilleur FID atteignable.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Résultats chiffrés}
+  \centering
+  \begin{tabular}{@{}lcccc@{}}
+    \toprule
+    \textbf{Modèle} & \textbf{FID} $\downarrow$ & \textbf{KID}$\times$1000 $\downarrow$ & \textbf{Précision CNN} $\uparrow$ & \textbf{ms / image} \\
+    \midrule
+    \color{gris}Réel (train) vs réel (test) & \color{gris}11,9 & \color{gris}$-0{,}03\pm0{,}18$ & \color{gris}96,6\,\% & \color{gris}--- \\
+    \midrule
+    DDPM, $s=1$ (sans guidage) & 52,1 & $24{,}4\pm1{,}5$ & 86,7\,\% & 30 \\
+    DDPM, $s=2$ & \textbf{51,3} & $19{,}4\pm1{,}4$ & 98,4\,\% & 65 \\
+    DDPM, $s=3$ & 55,5 & $18{,}5\pm1{,}2$ & \textbf{99,4\,\%} & 65 \\
+    DDPM, $s=5$ & 63,1 & $18{,}4\pm1{,}1$ & 95,8\,\% & 65 \\
+    \midrule
+    VAE conditionnel & 337,4 & $319{,}1\pm5{,}3$ & 18,3\,\% & 0,1 \\
+    \bottomrule
+  \end{tabular}
+
+  \vspace{0.4cm}
+  \raggedright
+  \begin{itemize}\setlength{\itemsep}{0.15cm}
+    \item Le DDPM domine le VAE : un FID \textbf{6,5 fois plus bas}, 98 à 99\,\% des images reconnues.
+    \item Guidées, les images sont mieux reconnues que les vraies (99,4\,\% contre 96,6\,\%) : elles sont très typiques.
+    \item Le FID reste loin de la référence (51 contre 12) : il y a de la marge pour progresser.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{DDPM contre VAE conditionnel}
+  \centering
+  \begin{tabular}{@{}c@{\hspace{2pt}}c@{\hspace{0.8cm}}c@{}}
+    & \textbf{DDPM}, $s=3$ & \textbf{VAE conditionnel} \\
+    \includegraphics[height=5.3cm]{img/class_labels.png} &
+    \includegraphics[height=5.3cm]{img/grid_ddim50_s3.png} &
+    \includegraphics[height=5.3cm]{img/grid_vae.png}
+  \end{tabular}
+
+  \vspace{0.1cm}
+  \small Le VAE retrouve les couleurs de chaque classe, mais ses images sont floues et sans structure.\\
+  En contrepartie, il génère une image en une seule passe, 650 fois plus vite.
+\end{frame}
+
+\begin{frame}{Effet du guidage $s$ : qualité contre diversité}
+  \begin{columns}[T]
+    \begin{column}{0.64\textwidth}
+      \centering
+      \begin{tabular}{@{}c@{\hspace{2pt}}c@{\hspace{6pt}}c@{}}
+        & $s=1$ & $s=5$ \\
+        \includegraphics[height=4.8cm]{img/class_labels.png} &
+        \includegraphics[height=4.8cm]{img/grid_ddim50_s1.png} &
+        \includegraphics[height=4.8cm]{img/grid_ddim50_s5.png}
+      \end{tabular}\\
+      \petit{Même bruit de départ pour les deux grilles.}
+    \end{column}
+    \begin{column}{0.32\textwidth}
+      \small
+      \begin{itemize}\setlength{\itemsep}{0.25cm}
+        \item $s=1$ : images très variées, mais certaines peu typiques (86,7\,\%)
+        \item $s$ grand : images caricaturales. SeaLake devient un aplat bleu, AnnualCrop a toujours la même teinte
+        \item \textbf{Meilleur FID à $s=2$}, \textbf{meilleure précision à $s=3$}
+        \item À $s=5$, la précision rechute : les images sortent de la distribution réelle
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{DDPM 1000 pas contre DDIM 50 pas}
+  \centering
+  \begin{tabular}{@{}c@{\hspace{1cm}}c@{}}
+    \includegraphics[height=5cm]{img/compare_ddpm1000_s3.png} &
+    \includegraphics[height=5cm]{img/compare_ddim50_s3.png} \\[2pt]
+    DDPM, 1000 pas : \textbf{1\,149 ms / image} & DDIM, 50 pas : \textbf{57 ms / image}
+  \end{tabular}
+
+  \vspace{0.3cm}
+  Même réseau, même bruit de départ, $s=3$.\\
+  DDIM est \alert{20 fois plus rapide}, à qualité équivalente : tous les jeux évalués l'utilisent.
+\end{frame}
+
+\begin{frame}{Problème rencontré : des couleurs aberrantes}
+  \begin{columns}[T]
+    \begin{column}{0.33\textwidth}
+      \centering
+      \includegraphics[height=5cm]{img/eps64_grid_s3.png}\\[2pt]
+      \petit{Premier modèle (prédiction de $\eps$) : formes correctes, couleurs aléatoires.}
+    \end{column}
+    \begin{column}{0.65\textwidth}
+      \small
+      \textbf{Diagnostic.} En prédisant $\eps$, on reconstruit
+      \[ \hat x_0 = \frac{x_t - \sqrt{1-\ab}\,\hat\eps}{\sqrt{\ab}}, \qquad \sqrt{\ab} = 0{,}014 \text{ à } t=990 \]
+      L'erreur sur $\hat\eps$ est multipliée par $\sim$70, justement quand se décident les couleurs de l'image.
+
+      \vspace{0.15cm}
+      \textbf{Correction.} La v-prédiction : $\hat x_0 = \sqrt{\ab}\,x_t - \sqrt{1-\ab}\,\hat v$, sans division.
+
+      \vspace{0.15cm}
+      \textbf{Vérification.} Ablation contrôlée en $32\times32$ : même réseau, même seed, seule la cible change.
+
+      \vspace{0.15cm}
+      \centering\footnotesize
+      \begin{tabular}{@{}lc@{}}
+        \toprule
+        & Dispersion des couleurs entre images (R / V / B) \\
+        \midrule
+        Images réelles & 0,33 / 0,21 / 0,18 \\
+        Prédiction de $\eps$ & 0,43 / 0,48 / 0,46 \\
+        \textbf{v-prédiction} & \textbf{0,25 / 0,17 / 0,13} \\
+        \bottomrule
+      \end{tabular}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ==================================================================== 5. démo
+\section{Démonstration}
+
+\begin{frame}{Démonstration : du bruit à l'image}
+  \centering
+  \setlength{\tabcolsep}{1.5pt}\renewcommand{\arraystretch}{0.9}
+  \begin{tabular}{r@{\hspace{6pt}}ccccccc}
+    &
+    \footnotesize $t=980$ & \footnotesize $t=680$ & \footnotesize $t=480$ & \footnotesize $t=380$ &
+    \footnotesize $t=280$ & \footnotesize $t=180$ & \footnotesize $t=0$ \\
+    \rvrow{AnnualCrop}\\ \rvrow{Highway}\\ \rvrow{Industrial}\\ \rvrow{Residential}\\ \rvrow{River}
+  \end{tabular}
+
+  \vspace{0.2cm}
+  \small DDPM 1000 pas, $s=3$ : les couleurs d'abord, puis les formes, puis les détails.\\
+  \petit{Démo animée : \texttt{demo/demo.html}}
+\end{frame}
+
+% ==================================================================== 6. conclusion
+\section{Conclusion}
+
+\begin{frame}{Bilan et limites}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \textbf{Bilan}
+      \begin{itemize}\setlength{\itemsep}{0.2cm}
+        \item Un DDPM conditionnel entraîné \textbf{depuis zéro} : 14,5~M paramètres, 1~h~35
+        \item Des images réalistes et reconnaissables : \textbf{FID 51} (337 pour le VAE), \textbf{99\,\%} reconnues
+        \item Le guidage règle le compromis qualité / diversité
+        \item DDIM divise le temps de génération par 20, sans réentraînement
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \textbf{Limites}
+      \begin{itemize}\setlength{\itemsep}{0.2cm}
+        \item $64\times64$ et petit modèle : détails fins approximatifs
+        \item FID encore loin de la référence (51 contre 12)
+        \item Inception-v3 est entraîné sur ImageNet : le FID compare nos modèles, mais sa valeur absolue parle peu
+        \item La précision du CNN récompense les images typiques, pas la diversité
+        \item Un seul entraînement : variance non mesurée
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Améliorations possibles et retour d'expérience}
+  \begin{columns}[T]
+    \begin{column}{0.46\textwidth}
+      \textbf{Améliorations}
+      \begin{itemize}\setlength{\itemsep}{0.2cm}
+        \item UNet plus large, entraînement plus long, en suivant le FID au fil des epochs
+        \item Diffusion latente : plus haute résolution, 13 bandes de Sentinel-2
+        \item Tester l'application : entraîner un classifieur avec des images générées en plus des vraies
+        \item Moins de pas de génération (distillation)
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.52\textwidth}
+      \textbf{Retour d'expérience}
+      \begin{itemize}\setlength{\itemsep}{0.2cm}
+        \item \textbf{La loss ne dit pas tout} : regarder les images, définir des métriques
+        \item \textbf{Un bug silencieux} : le code tournait, les couleurs étaient fausses. Diagnostic par la mesure,
+          puis ablation contrôlée
+        \item \textbf{Contraintes matérielles} : portable en surchauffe (88~°C, arrêts brutaux), d'où des
+          checkpoints fiables et la reprise automatique
+        \item Claude Code utilisé comme assistant : tout le code a été relu, exécuté et vérifié
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Références}
+  \footnotesize
+  \textbf{Articles}
+  \begin{itemize}\setlength{\itemsep}{0pt}
+    \item J. Ho, A. Jain, P. Abbeel. \emph{Denoising Diffusion Probabilistic Models}. NeurIPS 2020 (\arxiv{2006.11239})
+    \item J. Song, C. Meng, S. Ermon. \emph{Denoising Diffusion Implicit Models}. ICLR 2021 (\arxiv{2010.02502})
+    \item J. Ho, T. Salimans. \emph{Classifier-Free Diffusion Guidance}. 2022 (\arxiv{2207.12598})
+    \item T. Salimans, J. Ho. \emph{Progressive Distillation for Fast Sampling of Diffusion Models}. ICLR 2022 (\arxiv{2202.00512})
+    \item A. Nichol, P. Dhariwal. \emph{Improved Denoising Diffusion Probabilistic Models}. ICML 2021 (\arxiv{2102.09672})
+    \item D. Kingma, M. Welling. \emph{Auto-Encoding Variational Bayes}. ICLR 2014 ; K. Sohn et al. \emph{Conditional VAE}. NeurIPS 2015
+    \item M. Heusel et al. (FID). NeurIPS 2017 ; M. Bińkowski et al. \emph{Demystifying MMD GANs} (KID). ICLR 2018
+    \item P. Helber et al. \emph{EuroSAT}. IEEE JSTARS 2019 (\arxiv{1709.00029})
+  \end{itemize}
+  \vspace{0.15cm}
+  \textbf{Code et ressources}
+  \begin{itemize}\setlength{\itemsep}{0pt}
+    \item diffusers (Hugging Face), seulement pour \texttt{UNet2DModel} ; torchmetrics et torch-fidelity (FID, KID) ; torchvision (EuroSAT)
+    \item J.-B. Bouvier, \emph{intro-to-diffusion} (ressource pédagogique, aucun code copié)
+    \item Notre code : \texttt{github.com/NoeEnsta/Diffusion}
+  \end{itemize}
+\end{frame}
+
+{\setbeamertemplate{footline}{}
+\begin{frame}
+  \centering\vfill
+  {\color{accent}\Huge\bfseries Merci de votre attention}\par\vspace{0.4cm}
+  {\Large Questions ?}\par\vspace{0.6cm}
+  \includegraphics[height=1.45cm]{img/gen_AnnualCrop.png}\hspace{2pt}%
+  \includegraphics[height=1.45cm]{img/gen_Forest.png}\hspace{2pt}%
+  \includegraphics[height=1.45cm]{img/gen_Highway.png}\hspace{2pt}%
+  \includegraphics[height=1.45cm]{img/gen_Industrial.png}\hspace{2pt}%
+  \includegraphics[height=1.45cm]{img/gen_PermanentCrop.png}\hspace{2pt}%
+  \includegraphics[height=1.45cm]{img/gen_Residential.png}\hspace{2pt}%
+  \includegraphics[height=1.45cm]{img/gen_River.png}\hspace{2pt}%
+  \includegraphics[height=1.45cm]{img/gen_SeaLake.png}\par\vspace{0.15cm}
+  \petit{Images générées par notre modèle.}
+  \vfill
+\end{frame}}
+
+\end{document}
