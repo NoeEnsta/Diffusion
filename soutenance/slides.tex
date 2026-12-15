@@ -11,7 +11,6 @@
 \usepackage{graphicx}
 \usepackage{tikz}
 \usetikzlibrary{arrows.meta,positioning,babel}
-\usepackage{listings}
 
 % ------------------------------------------------------------------ style : simple, une seule couleur d'accent
 \definecolor{accent}{RGB}{31,73,125}
@@ -35,16 +34,11 @@
   \vspace{0.2cm}}
 \setlength{\leftmargini}{1.1em}
 
-% code : extraits de diffusion.py (accents des commentaires gérés par « literate »)
-\lstset{language=Python, basicstyle=\ttfamily\footnotesize, backgroundcolor=\color{fondcode},
-  keywordstyle=\color{accent}\bfseries, commentstyle=\color{gris}\itshape, stringstyle=\color{gris},
-  frame=none, xleftmargin=4pt, columns=fullflexible, keepspaces=true, showstringspaces=false,
-  literate={é}{{\'e}}1 {è}{{\`e}}1 {à}{{\`a}}1 {ê}{{\^e}}1 {ç}{{\c{c}}}1}
-
 \newcommand{\eps}{\varepsilon}
 \newcommand{\arxiv}[1]{{\NoAutoSpacing arXiv:#1}}  % sans l'espace que babel ajoute avant « : »
 \newcommand{\ab}{\bar\alpha_t}
 \newcommand{\petit}[1]{{\color{gris}\footnotesize #1}}
+\newcommand{\com}[1]{{\color{gris}\footnotesize$\triangleright$ #1}}  % commentaire de pseudo-code
 % une ligne de la bande de débruitage (slide de démo) : nom de la classe puis 7 instants t
 \newcommand{\rvimg}[2]{\includegraphics[height=1.07cm]{img/rev_#1_#2.png}}
 \newcommand{\rvrow}[1]{\raisebox{0.4cm}{\small #1} & \rvimg{#1}{980} & \rvimg{#1}{680} & \rvimg{#1}{480} &
@@ -267,72 +261,115 @@
 \section{Mise en œuvre}
 
 \begin{frame}{Organisation du code}
+  \centering
+  \begin{tikzpicture}[
+      box/.style={draw, rounded corners, align=center, font=\footnotesize, text width=2.15cm,
+                  minimum height=1.15cm, fill=white},
+      fl/.style={-{Stealth}, thick},
+      dep/.style={-{Stealth}, dashed, gris},
+      lab/.style={font=\scriptsize, gris}]
+    \node[box] (data) at (0,0) {\textbf{EuroSAT}\\27\,000 images};
+    \node[box] (common) at (2.9,0) {\texttt{common.py}\\cache, split,\\batchs sur GPU};
+    \node[box] (train) at (5.8,0) {\texttt{train\_ddpm.py}\\entraînement\\et checkpoints};
+    \node[box] (sample) at (8.7,0) {\texttt{sample.py}\\génération\\d'images};
+    \node[box] (eval) at (11.6,0) {\texttt{evaluate.py}\\FID, KID,\\précision CNN};
+    \node[box, draw=accent, very thick, fill=accent!8, text width=3.3cm] (diff) at (7.25,-2.1)
+      {\texttt{diffusion.py} \petit{(à la main)}\\schedule, bruitage, loss,\\DDPM, DDIM, guidage};
+    \node[box, text width=2.2cm] (unet) at (2.5,-2.1) {\texttt{UNet2DModel}\\\petit{(diffusers)}};
+    \node[box, text width=2.5cm] (base) at (11.6,-2.1) {\texttt{baselines.py}\\CNN évaluateur\\et VAE};
+    \draw[fl] (data) -- (common);
+    \draw[fl] (common) -- (train);
+    \draw[fl] (train) -- (sample);
+    \draw[fl] (sample) -- (eval);
+    \draw[dep] (diff) -- (train);
+    \draw[dep] (diff) -- (sample);
+    \draw[dep] (unet) -- node[above, lab, align=center] {architecture\\seule} (diff);
+    \draw[dep] (base) -- node[right, lab] {CNN} (eval);
+    \draw[dep] (base) -- node[above left, lab, pos=0.45] {VAE} (sample);
+  \end{tikzpicture}
+
+  \vspace{0.45cm}
+  \raggedright\small
   \begin{columns}[T]
-    \begin{column}{0.6\textwidth}
-      \footnotesize
-      \begin{tabular}{@{}ll@{}}
-        \toprule
-        \textbf{Fichier} & \textbf{Rôle} \\
-        \midrule
-        \texttt{common.py} & données en cache, split, batchs sur GPU \\
-        \texttt{diffusion.py} & \alert{schedule, loss, DDPM, DDIM, guidage} \\
-        \texttt{train\_ddpm.py} & entraînement, EMA, checkpoints \\
-        \texttt{baselines.py} & CNN évaluateur et VAE conditionnel \\
-        \texttt{train\_classifier.py} & entraîne le CNN \\
-        \texttt{train\_vae.py} & entraîne le VAE \\
-        \texttt{sample.py} & grilles, jeux d'images, GIF \\
-        \texttt{evaluate.py} & FID, KID, précision du CNN \\
-        \texttt{ablation\_couleurs.py} & ablation $\eps$ / $v$ \\
-        \bottomrule
-      \end{tabular}
-    \end{column}
-    \begin{column}{0.38\textwidth}
-      \begin{itemize}\setlength{\itemsep}{0.25cm}
-        \item Diffusion \textbf{écrite à la main} : diffusers ne fournit que le UNet
+    \begin{column}{0.5\textwidth}
+      \begin{itemize}\setlength{\itemsep}{0.12cm}
+        \item Diffusion \textbf{écrite à la main} : diffusers ne fournit que l'architecture du UNet
         \item Scripts Python simples, commentés en français
-        \item Checkpoint à chaque epoch, \textbf{reprise automatique} après une coupure
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.46\textwidth}
+      \begin{itemize}\setlength{\itemsep}{0.12cm}
+        \item Checkpoint à chaque epoch : \textbf{reprise automatique} après une coupure
         \item Données entièrement en mémoire GPU
       \end{itemize}
     \end{column}
   \end{columns}
 \end{frame}
 
-\begin{frame}[fragile]{Le cœur du code : \texttt{diffusion.py} \petit{(extraits simplifiés)}}
+\begin{frame}{Ce que fait \texttt{diffusion.py} à la génération}
   \begin{columns}[T]
-    \begin{column}{0.5\textwidth}
-      \textbf{Loss d'entraînement}
-\begin{lstlisting}
-def loss(self, model, x0, y, p_uncond=0.1):
-    B = x0.shape[0]
-    t = torch.randint(0, self.T, (B,))
-    noise = torch.randn_like(x0)
-    xt = self.q_sample(x0, t, noise)
-    # 10 % des cas : label nul
-    drop = torch.rand(B) < p_uncond
-    y = torch.where(drop, NULL_LABEL, y)
-    out = model(xt, t, class_labels=y).sample
-    ab = self.alpha_bar[t]
-    v = ab.sqrt()*noise - (1-ab).sqrt()*x0
-    return F.mse_loss(out, v)
-\end{lstlisting}
+    \begin{column}{0.55\textwidth}
+      \textbf{Génération DDIM avec guidage} \petit{(pseudo-code)}\par\vspace{0.15cm}
+      \colorbox{fondcode}{\begin{minipage}{0.96\linewidth}\small\vspace{0.12cm}
+        \textbf{Entrées :} classe $y$, guidage $s$\\[3pt]
+        $x \leftarrow$ bruit tiré dans $\mathcal N(0,I)$\\[2pt]
+        \textbf{pour} $t = 999, 979, \dots, 0$ \petit{(50 pas)} :\\[2pt]
+        \hspace*{1.1em}$\hat v_y,\ \hat v_\varnothing \leftarrow \mathrm{UNet}\big([x,x],\ t,\ [y,\varnothing]\big)$\hfill\com{un seul batch}\\[2pt]
+        \hspace*{1.1em}$\hat v \leftarrow \hat v_\varnothing + s\,(\hat v_y - \hat v_\varnothing)$\hfill\com{guidage}\\[2pt]
+        \hspace*{1.1em}$\hat x_0 \leftarrow \sqrt{\ab}\,x - \sqrt{1-\ab}\,\hat v$, bornée dans $[-1,1]$\\[2pt]
+        \hspace*{1.1em}$\hat\eps \leftarrow (x - \sqrt{\ab}\,\hat x_0)\,/\,\sqrt{1-\ab}$\\[2pt]
+        \hspace*{1.1em}$x \leftarrow \sqrt{\bar\alpha_{t'}}\,\hat x_0 + \sqrt{1-\bar\alpha_{t'}}\,\hat\eps$\hfill\com{saut vers $t'$}\\[2pt]
+        \textbf{renvoyer} $x$\vspace{0.12cm}
+      \end{minipage}}
+
+      \vspace{0.25cm}
+      \small
+      \begin{itemize}\setlength{\itemsep}{0.08cm}
+        \item DDPM : la même boucle sur les 1000 pas, avec un tirage gaussien à chaque pas
+        \item L'entraînement suit l'algorithme de la slide 6
+      \end{itemize}
     \end{column}
-    \begin{column}{0.48\textwidth}
-      \textbf{Guidage : deux passes, un seul batch}
-\begin{lstlisting}
-x2 = torch.cat([x, x])
-t2 = torch.cat([t, t])
-y2 = torch.cat([y, null_labels])
-out_c, out_u = model(x2, t2, y2).chunk(2)
-out = out_u + s * (out_c - out_u)
-\end{lstlisting}
-      \vspace{0.15cm}
-      \textbf{Un pas de DDIM}
-\begin{lstlisting}
-x0 = self.predict_x0(x, t, out)
-eps = (x - ab.sqrt()*x0) / (1-ab).sqrt()
-# abp : alpha_bar de l'instant suivant t'
-x = abp.sqrt()*x0 + (1-abp).sqrt()*eps
-\end{lstlisting}
+    \begin{column}{0.43\textwidth}
+      \centering
+      \textbf{Le réseau : un UNet conditionnel}\par\vspace{0.2cm}
+      \begin{tikzpicture}[scale=0.85, every node/.style={font=\scriptsize},
+          blk/.style={draw, fill=white, minimum width=0.42cm, inner sep=0pt}]
+        % blocs descendants (gauche) et montants (droite), résolution divisée par 2 à chaque niveau
+        \foreach \l/\r in {0/64, 1/32, 2/16, 3/8} {
+          \pgfmathsetmacro{\h}{1.0-0.18*\l}
+          \pgfmathsetmacro{\y}{-0.78*\l}
+          \node[blk, minimum height=\h cm] (d\l) at (0.55*\l, \y) {};
+          \node[blk, minimum height=\h cm] (u\l) at (4.1-0.55*\l, \y) {};
+        }
+        \node[gris, above=1pt of d0] {$64^2$};
+        \node[gris, left=1pt of d1] {$32^2$};
+        \node[gris, left=1pt of d2] {$16^2$};
+        \node[gris, left=1pt of d3] {$8^2$};
+        \node[blk, fill=accent!25, minimum height=0.64cm] at (d2) {};
+        \node[blk, fill=accent!25, minimum height=0.64cm] at (u2) {};
+        \foreach \l in {0,1,2} {
+          \draw[-{Stealth}, gris] (d\l.south) -- (d\the\numexpr\l+1\relax.north);
+          \draw[-{Stealth}, gris] (u\the\numexpr\l+1\relax.north) -- (u\l.south);
+          \draw[-{Stealth}, dashed, gris] (d\l.east) -- (u\l.west);
+        }
+        \draw[-{Stealth}, gris] (d3.east) -- (u3.west);
+        \node[accent] at (2.05,-1.32) {attention};
+        \node[gris] at (2.05,0.15) {connexions directes};
+        % entrée et sortie
+        \node (xin) at (-1.15,0) {\includegraphics[width=0.85cm]{img/forward_t500.png}};
+        \node[below=-1pt of xin] {$x_t$};
+        \draw[-{Stealth}, thick] (xin.east) -- (d0.west);
+        \node (vout) at (5.0,0) {$\hat v$};
+        \draw[-{Stealth}, thick] (u0.east) -- (vout.west);
+        % conditionnement
+        \node[draw, rounded corners, align=center] (temb) at (0.3,-3.5) {$t$ : embedding\\sinusoïdal};
+        \node[draw, rounded corners, align=center] (yemb) at (3.8,-3.5) {$y$ : embedding\\(10 classes + $\varnothing$)};
+        \node[draw, circle, inner sep=1pt, accent, thick] (plus) at (2.05,-3.5) {$+$};
+        \node[below=1pt of plus, accent, align=center] {ajoutés dans\\chaque bloc};
+        \draw[-{Stealth}] (temb) -- (plus);
+        \draw[-{Stealth}] (yemb) -- (plus);
+        \draw[-{Stealth}, accent, thick] (plus) -- (2.05,-2.72);
+      \end{tikzpicture}
     \end{column}
   \end{columns}
 \end{frame}

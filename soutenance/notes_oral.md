@@ -1,7 +1,7 @@
 # Aide-mémoire pour l'oral
 
 Format : 13 à 15 min de présentation, 4 min de démo, 5 min de questions.
-A et B désignent les deux membres du binôme ; répartissez selon ce que chacun maîtrise le mieux.
+**A = Thomas** (slides 1 à 9, démo scènes 1-2) · **B = Noé** (slides 10 à 21, démo scènes 3-4).
 
 ## Répartition et timing (21 slides)
 
@@ -14,8 +14,8 @@ A et B désignent les deux membres du binôme ; répartissez selon ce que chacun
 | 5 | Principe : bruiter puis débruiter | A | 1:00 |
 | 6 | Entraînement : un seul réseau pour deux modèles | A | 1:00 |
 | 7 | Génération et guidage | A | 1:00 |
-| 8 | Organisation du code | A | 0:45 |
-| 9 | Le cœur du code | A | 0:50 |
+| 8 | Organisation du code (schéma du pipeline) | A | 0:45 |
+| 9 | Génération en pseudo-code et schéma du UNet | A | 0:50 |
 | 10 | Réseau et entraînement | **B** | 1:00 |
 | 11 | Protocole d'évaluation | B | 0:45 |
 | 12 | Résultats chiffrés | B | 1:00 |
