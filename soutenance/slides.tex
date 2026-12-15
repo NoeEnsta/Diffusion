@@ -252,7 +252,8 @@
     \begin{column}{0.48\textwidth}
       \textbf{Classifier-free guidance} \petit{(Ho \& Salimans, 2022)}\\[0.1cm]
       Deux prédictions à chaque pas, avec et sans la classe :
-      \[ \hat\eps = \hat\eps_{\varnothing} + s\,\big(\hat\eps_{y} - \hat\eps_{\varnothing}\big) \]
+      \[ \hat v = \hat v_{\varnothing} + s\,\big(\hat v_{y} - \hat v_{\varnothing}\big) \]
+      \petit{\vspace{-0.15cm}On guide sur $v$ ; l'article l'écrit avec $\eps$, c'est équivalent ($\eps$ et $v$ sont liés linéairement).}
       \begin{itemize}\setlength{\itemsep}{0.1cm}
         \item $s=1$ : modèle conditionnel pur
         \item $s>1$ : on pousse vers la classe : images plus typiques, mais moins variées
