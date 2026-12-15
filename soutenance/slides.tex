@@ -69,7 +69,7 @@
   \begin{columns}[T]
     \begin{column}{0.45\textwidth}
       \Large Thomas Ferrer, Noé Plichon\par\vspace{0.25cm}
-      \normalsize\color{gris} ENSTA Bretagne\\ UE 5.1 IA et ses applications\\ Décembre 2026
+      \normalsize\color{gris} UE 5.1 IA et ses applications\\ Décembre 2026
     \end{column}
     \begin{column}{0.53\textwidth}\raggedleft
       \includegraphics[height=1.4cm]{img/forward_t999.png}\hspace{3pt}%
@@ -88,7 +88,7 @@
   \begin{enumerate}\setlength{\itemsep}{0.35cm}\large
     \item Contexte et données
     \item Principe du modèle de diffusion
-    \item Mise en œuvre : réseau, entraînement, code
+    \item Mise en œuvre : code, réseau, entraînement
     \item Résultats et analyse
     \item Démonstration
     \item Conclusion, améliorations et retour d'expérience
@@ -265,36 +265,6 @@
 % ==================================================================== 3. mise en œuvre
 \section{Mise en œuvre}
 
-\begin{frame}{Réseau et entraînement}
-  \begin{columns}[T]
-    \begin{column}{0.47\textwidth}
-      \textbf{UNet} \petit{(\texttt{UNet2DModel} de diffusers)}
-      \begin{itemize}
-        \item 4 niveaux, de $64\times64$ à $8\times8$ pixels
-        \item self-attention seulement en $16\times16$
-        \item $t$ et $y$ : embeddings ajoutés dans chaque bloc
-        \item \textbf{14,5~M paramètres}
-      \end{itemize}
-      \vspace{0.2cm}
-      \textbf{Entraînement}
-      \begin{itemize}
-        \item AdamW, lr $2\cdot10^{-4}$, batch 64, calcul en bf16
-        \item EMA des poids (0,999) : c'est elle qui génère
-        \item 150 epochs = 50\,550 pas
-        \item \textbf{1~h~35} sur une RTX 4080 Laptop
-      \end{itemize}
-    \end{column}
-    \begin{column}{0.51\textwidth}
-      \centering
-      \includegraphics[width=0.95\textwidth]{img/loss_ddpm.png}
-
-      \small\raggedright La loss plafonne dès $\sim$5\,000 pas, mais les images continuent de s'améliorer :
-      couleurs, puis textures, puis structures.
-      \alert{La loss seule ne suffit pas à juger le modèle.}
-    \end{column}
-  \end{columns}
-\end{frame}
-
 \begin{frame}{Organisation du code}
   \begin{columns}[T]
     \begin{column}{0.6\textwidth}
@@ -362,6 +332,36 @@ eps = (x - ab.sqrt()*x0) / (1-ab).sqrt()
 # abp : alpha_bar de l'instant suivant t'
 x = abp.sqrt()*x0 + (1-abp).sqrt()*eps
 \end{lstlisting}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Réseau et entraînement}
+  \begin{columns}[T]
+    \begin{column}{0.47\textwidth}
+      \textbf{UNet} \petit{(\texttt{UNet2DModel} de diffusers)}
+      \begin{itemize}
+        \item 4 niveaux, de $64\times64$ à $8\times8$ pixels
+        \item self-attention seulement en $16\times16$
+        \item $t$ et $y$ : embeddings ajoutés dans chaque bloc
+        \item \textbf{14,5~M paramètres}
+      \end{itemize}
+      \vspace{0.2cm}
+      \textbf{Entraînement}
+      \begin{itemize}
+        \item AdamW, lr $2\cdot10^{-4}$, batch 64, calcul en bf16
+        \item EMA des poids (0,999) : c'est elle qui génère
+        \item 150 epochs = 50\,550 pas
+        \item \textbf{1~h~35} sur une RTX 4080 Laptop
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.51\textwidth}
+      \centering
+      \includegraphics[width=0.95\textwidth]{img/loss_ddpm.png}
+
+      \small\raggedright La loss plafonne dès $\sim$5\,000 pas, mais les images continuent de s'améliorer :
+      couleurs, puis textures, puis structures.
+      \alert{La loss seule ne suffit pas à juger le modèle.}
     \end{column}
   \end{columns}
 \end{frame}

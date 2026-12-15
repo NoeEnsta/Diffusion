@@ -11,25 +11,28 @@ A et B désignent les deux membres du binôme ; répartissez selon ce que chacun
 | 2 | Plan | A | 0:20 |
 | 3 | Contexte et objectif | A | 1:00 |
 | 4 | Données : EuroSAT | A | 1:00 |
-| 5 | L'idée : détruire puis reconstruire | A | 1:00 |
-| 6 | Entraînement | A | 1:00 |
+| 5 | Principe : bruiter puis débruiter | A | 1:00 |
+| 6 | Entraînement : un seul réseau pour deux modèles | A | 1:00 |
 | 7 | Génération et guidage | A | 1:00 |
-| 8 | Réseau et entraînement | B | 1:00 |
-| 9 | Organisation du code | B | 0:45 |
-| 10 | Le cœur du code | B | 0:50 |
+| 8 | Organisation du code | A | 0:45 |
+| 9 | Le cœur du code | A | 0:50 |
+| 10 | Réseau et entraînement | **B** | 1:00 |
 | 11 | Protocole d'évaluation | B | 0:45 |
 | 12 | Résultats chiffrés | B | 1:00 |
 | 13 | DDPM contre VAE | B | 0:40 |
 | 14 | Effet du guidage | B | 0:50 |
 | 15 | DDPM contre DDIM | B | 0:30 |
-| 16 | Problème rencontré | A | 1:00 |
-| 17 | Démonstration (page HTML) | A puis B | 4:00 |
+| 16 | Problème rencontré | B | 1:00 |
+| 17 | Démonstration (page HTML) | A (scènes 1-2) puis B (scènes 3-4) | 4:00 |
 | 18 | Bilan et limites | B | 0:45 |
-| 19 | Améliorations et retour d'expérience | A | 0:50 |
+| 19 | Améliorations et retour d'expérience | B | 0:50 |
 | 20 | Références | B | 0:10 |
 | 21 | Merci, questions | B | — |
 
-Total hors démo : environ 14 min 40 (A : 7 min 25, B : 7 min 15, plus la démo partagée). Si vous débordez, raccourcissez les slides 9, 13 et 15 (le jury les a sous les yeux).
+Total hors démo : environ 14 min 40 (A : 7 min 10, B : 7 min 30), plus 2 min de démo chacun.
+Un seul relais dans la présentation, entre les slides 9 et 10, à annoncer à voix haute (« Je laisse B vous
+présenter l'entraînement et les résultats »). A ouvre, B conclut. Celui qui ne parle pas fait défiler les slides.
+Si vous débordez, raccourcissez les slides 8, 13 et 15 (le jury les a sous les yeux).
 
 ## Démo (4 min) : `soutenance/demo/demo.html`
 
