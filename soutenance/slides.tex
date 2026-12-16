@@ -353,7 +353,9 @@
           \draw[-{Stealth}, dashed, gris] (d\l.east) -- (u\l.west);
         }
         \draw[-{Stealth}, gris] (d3.east) -- (u3.west);
-        \node[accent] at (2.05,-1.32) {attention};
+        % bloc du milieu (8x8) : il contient aussi une self-attention
+        \node[blk, fill=accent!25, minimum width=0.5cm, minimum height=0.3cm] at (2.05,-2.34) {};
+        \node[accent] at (2.05,-1.82) {attention};
         \node[gris] at (2.05,0.15) {connexions directes};
         % entrée et sortie
         \node (xin) at (-1.15,0) {\includegraphics[width=0.85cm]{img/forward_t500.png}};
@@ -380,7 +382,7 @@
       \textbf{UNet} \petit{(\texttt{UNet2DModel} de diffusers)}
       \begin{itemize}
         \item 4 niveaux, de $64\times64$ à $8\times8$ pixels
-        \item self-attention seulement en $16\times16$
+        \item self-attention en $16\times16$ et en $8\times8$
         \item $t$ et $y$ : embeddings ajoutés dans chaque bloc
         \item \textbf{14,5~M paramètres}
       \end{itemize}
